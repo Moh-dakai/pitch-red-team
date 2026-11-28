@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pitch Red-Team</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--ink:#e8eaf0;--mut:#9aa3b2;--acc:#ff5d5d;--ok:#3ddc97;--warn:#ffb020;--line:#2a2f3a}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f9;--card:#fff;--ink:#14161a;--mut:#5b6472;--line:#dde1e8}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 80px}
+h1{margin:0 0 4px}.sub{color:var(--mut);margin:0 0 20px}
+.steps{display:flex;gap:6px;margin-bottom:20px;flex-wrap:wrap}
+.steps span{padding:4px 10px;border-radius:99px;border:1px solid var(--line);font-size:13px;color:var(--mut)}
+.steps span.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+textarea{width:100%;min-height:90px;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5;cursor:wait}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.high{color:var(--acc);border-color:var(--acc)}.medium{color:var(--warn);border-color:var(--warn)}.low,.strong{color:var(--ok);border-color:var(--ok)}
+.weak,.unanswered{color:var(--acc);border-color:var(--acc)}.partial{color:var(--warn);border-color:var(--warn)}
+blockquote{margin:6px 0;padding:4px 10px;border-left:3px solid var(--line);color:var(--mut);font-style:italic}
+.checkpoint{border:2px dashed var(--warn);border-radius:12px;padding:10px 14px;margin-bottom:12px;color:var(--warn);font-weight:600}
+.err{color:var(--acc);margin:10px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.meta{color:var(--mut);font-size:13px;margin-top:20px}
+</style>
+</head>
+<body><main>
+<h1>Pitch Red-Team</h1>
+<p class="sub">An AI that attacks your pitch's weak spots. <b>You</b> decide what matters, and <b>you</b> write the answers.</p>
+<div class="steps" id="steps"></div>
+<div id="app"></div>
+<div class="meta" id="meta"></div>
+</main>
+<script>
+const S = { step: 0, pitch: '', assumptions: [], keep: {}, challenges: [], answers: {}, critiques: [], busy: false, err: '' };
+const NAMES = ['1 Pitch', '2 Review assumptions ✋', '3 Answer challenges ✋', '4 Critique & export'];
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function api(name, body) {
+  S.busy = true; S.err = ''; render();
+  try {
+    const r = await fetch('/api/' + name, { method: 'POST', body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Request failed');
+    return j.result;
+  } catch (e) { S.err = e.message; return null; }
+  finally { S.busy = false; info(); render(); }
+}
+async function info() { try { const j = await (await fetch('/api/info')).json();
+  $('#meta').textContent = `Model: ${j.model} · calls this session: ${j.calls} · tokens: ${j.tokens} · Free/open models only.`; } catch {} }
+
+async function go1() {
+  S.pitch = $('#pitch').value;
+  const a = await api('assumptions', { pitch: S.pitch });
+  if (a) { S.assumptions = a; S.keep = Object.fromEntries(a.map(x => [x.id, true])); S.step = 1; }
+}
+async function go2() {
+  const kept = S.assumptions.filter(a => S.keep[a.id]).map(a => ({ ...a, assumption: $('#as' + a.id).value }));
+  if (!kept.length) { S.err = 'Keep at least one assumption.'; return render(); }
+  const c = await api('challenges', { pitch: S.pitch, assumptions: kept });
+  if (c) { S.challenges = c; S.step = 2; }
+}
+async function go3() {
+  S.challenges.forEach(c => S.answers[c.id] = $('#an' + c.id).value);
+  const c = await api('critique', { challenges: S.challenges, answers: S.answers });
+  if (c) { S.critiques = c; S.step = 3; }
+}
+function exportMd() {
+  let md = `# Pitch prep sheet\n\n## Pitch\n${S.pitch}\n\n`;
+  S.challenges.forEach(c => { const k = S.critiques.find(x => x.id == c.id) || {};
+    md += `### ${c.question}\n- Evidence needed: ${c.evidence_needed}\n- 7-day test: ${c.cheap_test}\n- My answer: ${S.answers[c.id] || '(none)'}\n- Verdict: ${k.verdict || ''} — missing: ${k.missing || ''}\n- Suggestion: ${k.suggestion || ''}\n\n`; });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+  a.download = 'pitch-prep.md'; a.click();
+}
+
+function render() {
+  $('#steps').innerHTML = NAMES.map((n, i) => `<span class="${i === S.step ? 'on' : ''}">${n}</span>`).join('');
+  const dis = S.busy ? 'disabled' : '', err = S.err ? `<div class="err">${esc(S.err)}</div>` : '';
+  const load = S.busy ? '<p>Thinking… (free models can take 10–30s)</p>' : '';
+  let h = '';
+  if (S.step === 0) h = `<div class="card"><p>Paste your startup pitch (what it is, who it's for, why now).</p>
+    <textarea id="pitch" rows="8">${esc(S.pitch)}</textarea><p><button ${dis} onclick="go1()">Find hidden assumptions</button></p>${err}${load}</div>`;
+  if (S.step === 1) h = `<div class="checkpoint">CHECKPOINT 1 — The AI only proposes. Untick what is wrong, edit wording, then continue. Nothing proceeds without your approval.</div>` +
+    S.assumptions.map(a => `<div class="card"><div class="row"><input type="checkbox" ${S.keep[a.id] ? 'checked' : ''} onchange="S.keep[${a.id}]=this.checked">
+      <span class="tag">${esc(a.category)}</span><span class="tag ${esc(a.risk)}">${esc(a.risk)} risk</span></div>
+      <textarea id="as${a.id}" rows="2">${esc(a.assumption)}</textarea>
+      ${a.quote ? `<blockquote>From your pitch: “${esc(a.quote)}”</blockquote>` : '<blockquote>Inferred (not stated in your pitch)</blockquote>'}
+      <small>Why risky: ${esc(a.why_risky)}</small></div>`).join('') +
+    `<p><button class="ghost" onclick="S.step=0;render()">Back</button> <button ${dis} onclick="go2()">Generate investor challenges</button></p>${err}${load}`;
+  if (S.step === 2) h = `<div class="checkpoint">CHECKPOINT 2 — Write your OWN answers. The AI will not write them for you.</div>` +
+    S.challenges.map(c => `<div class="card"><b>${esc(c.question)}</b><br><small>Evidence needed: ${esc(c.evidence_needed)}<br>7-day test: ${esc(c.cheap_test)}</small>
+      <textarea id="an${c.id}" rows="3" placeholder="Your answer…">${esc(S.answers[c.id] || '')}</textarea></div>`).join('') +
+    `<p><button ${dis} onclick="go3()">Critique my answers</button></p>${err}${load}`;
+  if (S.step === 3) h = S.challenges.map(c => { const k = S.critiques.find(x => x.id == c.id) || {};
+    return `<div class="card"><b>${esc(c.question)}</b><p>${esc(S.answers[c.id] || '(no answer)')}</p>
+      <span class="tag ${esc(k.verdict)}">${esc(k.verdict || '?')}</span><p>Missing: ${esc(k.missing)}</p><p><i>Suggestion: ${esc(k.suggestion)}</i></p></div>`; }).join('') +
+    `<p><button onclick="exportMd()">Download prep sheet (.md)</button> <button class="ghost" onclick="location.reload()">Start over</button></p>`;
+  $('#app').innerHTML = h;
+}
+render(); info();
+</script>
+</body></html>

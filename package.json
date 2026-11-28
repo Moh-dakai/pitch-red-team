@@ -1,0 +1,9 @@
+{
+  "name": "pitch-red-team",
+  "version": "1.0.0",
+  "description": "Human-in-the-loop AI agent that stress-tests a founder's pitch using only free models.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}
