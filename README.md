@@ -39,7 +39,6 @@ Reliability: 2 automatic retries on HTTP errors, JSON-repair retry on malformed 
 |---|---|---|
 | Llama 3.1 8B via Ollama (default) | runtime model | open-weight, runs locally, no cost |
 | Llama 3.3 70B via Groq / Gemini Flash (optional) | runtime model | free tiers only |
-| Claude Code (Anthropic) | AI-assisted *building* of the code and docs (declared) | not used at runtime |
 
 Calls per full run: **3** (assumptions, challenges, critique). Estimated tokens per run: **~3,000–5,000**.
 
